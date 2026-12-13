@@ -42,7 +42,7 @@ window.__ModuleLoader__.load({
 		const STYLE_TAG_ID = 'chat-locator/rail.css';
 
 		/** 版本，随排障钩子一起暴露；与 package.json 的 version 由自检钉住。 */
-		const PLUGIN_VERSION = '1.6.0';
+		const PLUGIN_VERSION = '1.6.1';
 
 		/** 轨道未出现时的重扫间隔（毫秒）；避免在流式渲染期间反复遍历 DOM。 */
 		const RESCAN_INTERVAL_MS = 400;
