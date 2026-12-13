@@ -69,7 +69,7 @@ DSH 会沿对话区边缘画一条轮次轨道：每轮对话一枚刻度，让�
 dsh plugin --profile web add dsh-chat-locator
 ```
 
-想锁死某个版本、不跟新版本走，就带上版本号：`dsh plugin --profile web add dsh-chat-locator@1.5.1`
+想锁死某个版本、不跟新版本走，就带上版本号：`dsh plugin --profile web add dsh-chat-locator@1.6.0`
 
 装完就完了。DSH 插件 bundle 就是四个文件：
 
@@ -117,13 +117,15 @@ __dshChatLocator.state()
 
 卸载：侧栏 **插件** → **已安装插件** → **卸载**，再退出重开。
 
+> **桌面端不要用命令行装插件。** `desktop` profile 归桌面应用独占管理，`dsh plugin --profile desktop …` 会被直接拒绝（`profile "desktop" is managed exclusively by the Electron application`）。安装、更新、卸载一律走上面的应用内插件页。
+
 ## 📦 安装
 
 ### 环境要求
 
 | 项目 | 版本 | 说明 |
 | :--- | :--- | :--- |
-| DSH | 0.2.x（已在 0.2.1-rc.2 上验证） | 提供 `dsh` 命令，以及你要装进去的那个 profile。轨道选择器约定自 0.1.7 起没有变过，但 1.5.0 是在 DSH 0.2.1-rc.2 上开发并验证的。浏览器半侧需要宿主提供的 `@deepseek-ai/dsh-client-store`（已在 `dsh.client` 里声明）。 |
+| DSH | 0.2.x 与 0.3.x（在 0.2.1-rc.2、0.3.0-rc.1 上验证过） | 网页端需要 `dsh` 命令与一个 profile；桌面端不用命令行，直接在应用内插件页安装。轨道选择器约定（`_frame` / `_mark`）自 0.1.7 起没变，但槽的几何在 0.3 变了：内置轨道从「铺满对话区的右缘」挪进了「左侧沟槽」，插件在发现轨道时量出是哪一代，据此决定镜像落点与预览宽度。浏览器半侧需要宿主提供的 `@deepseek-ai/dsh-client-store`（已在 `dsh.client` 里声明）。 |
 | Node.js | 20 或更新 | 宿主半侧与测试套件用它。 |
 | 现代浏览器 | 当前版本的 Chromium / Firefox / Safari | 渐变用 CSS `:is()` 与 `:has()`。没有 `:has()` 时只有指针**上方**那一半收拢失效 —— 悬停那根照样会变长，指针下方的刻度也照样收拢。其余功能照常。 |
 
@@ -131,7 +133,7 @@ __dshChatLocator.state()
 
 | 方式 | 适合谁 |
 | :--- | :--- |
-| 网页端：`dsh plugin --profile web add dsh-chat-locator` | 大多数人。从 npm 装已发布的版本；带 `@1.5.1` 可以锁死具体版本。 |
+| 网页端：`dsh plugin --profile web add dsh-chat-locator` | 大多数人。从 npm 装已发布的版本；带 `@1.6.0` 可以锁死具体版本。 |
 | 桌面端：应用内 **插件** → **添加插件** | 桌面版用户。用不到命令行与 pnpm，见[桌面端](#桌面端)。 |
 | `dsh plugin --profile web add github:hawkongz/dsh-chat-locator` | 想直接跟 `main` 上最新提交、又不想手动 clone。锁的是 commit，不是版本号。 |
 | [用 git clone 安装](#用-git-clone-安装) | 要改这个插件本身。 |
@@ -251,7 +253,7 @@ __dshChatLocator.state()
 // }
 ```
 
-前缀是你这份 DSH 构建的 CSS Module 哈希 —— `xpvNua` 是 DSH 0.2.1-rc.2 上的实测值 —— 没有任何东西依赖这个具体值。轨道卸载后钩子会报 `railPrefix: null`。
+前缀是你这份 DSH 构建的 CSS Module 哈希 —— `xpvNua` 是 DSH 0.2.1-rc.2 上的实测值、`SNx2jG` 是 0.3.0-rc.1 上的 —— 没有任何东西依赖这个具体值。轨道卸载后钩子会报 `railPrefix: null`。
 
 | 看到什么 | 说明 |
 | :--- | :--- |
@@ -276,7 +278,7 @@ __dshChatLocator.state()
 
    本插件不读也不改写那份正文。它的 CSS 只决定显示几行、字号、宽度、高度，以及卡片往哪一侧展开。
 
-已知边界 —— 与上游的类名约定、900px 的容器门槛、加宽裁剪盒带来的 8px 隐形交互带 —— 也都列在同一份文档里。
+已知边界 —— 与上游的类名约定、槽太窄时轨道自动隐藏（0.2.x 是对话区宽 ≤ 900px，0.3 起是沟槽宽 < 48px）、加宽裁剪盒带来的 8px 隐形交互带 —— 也都列在同一份文档里。
 
 ## 📌 标签
 

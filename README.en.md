@@ -69,7 +69,7 @@ Pick one: the web UI takes a command, the desktop app takes a few clicks.
 dsh plugin --profile web add dsh-chat-locator
 ```
 
-To pin an exact version instead of tracking new releases, append it: `dsh plugin --profile web add dsh-chat-locator@1.5.1`
+To pin an exact version instead of tracking new releases, append it: `dsh plugin --profile web add dsh-chat-locator@1.6.0`
 
 That is the whole install. A DSH plugin bundle is four files:
 
@@ -117,13 +117,15 @@ With the **plugin market** installed, you can also search `dsh-chat-locator` und
 
 To uninstall: sidebar **Plugins** → **Installed plugins** → **Uninstall**, then quit and reopen.
 
+> **The desktop app cannot install plugins from the command line.** The `desktop` profile is managed exclusively by the application: `dsh plugin --profile desktop …` is rejected (`profile "desktop" is managed exclusively by the Electron application`). Install, update and uninstall from the plugin page above.
+
 ## 📦 Installation
 
 ### Requirements
 
 | Requirement | Version | Notes |
 | :--- | :--- | :--- |
-| DSH | 0.2.x (verified on 0.2.1-rc.2) | Provides the `dsh` command and the profile you install into. The rail selector contract has been stable since 0.1.7, but 1.5.0 was developed and verified against DSH 0.2.1-rc.2. The browser half needs the host-provided `@deepseek-ai/dsh-client-store` module (declared in `dsh.client`). |
+| DSH | 0.2.x and 0.3.x (verified on 0.2.1-rc.2 and 0.3.0-rc.1) | The web app needs the `dsh` command and a profile; the desktop app needs neither — install from its plugin page. The rail selector contract (`_frame` / `_mark`) has been stable since 0.1.7, but the slot geometry changed in 0.3: the built-in rail moved from the right edge of a conversation-wide slot into a left gutter, so the plugin measures which generation it is talking to and derives the mirror position and preview width from that. The browser half needs the host-provided `@deepseek-ai/dsh-client-store` module (declared in `dsh.client`). |
 | Node.js | 20 or newer | Used by the host half and the test suite. |
 | A modern browser | current Chromium, Firefox, or Safari | The gradient uses `:is()` and `:has()`. Without `:has()` only the half of the taper *above* the pointer is lost — the hovered tick still lengthens and the ticks below it still taper. Everything else works. |
 
@@ -131,7 +133,7 @@ To uninstall: sidebar **Plugins** → **Installed plugins** → **Uninstall**, t
 
 | Method | Best for |
 | :--- | :--- |
-| Web UI: `dsh plugin --profile web add dsh-chat-locator` | Most users. Installs the released version from npm; append `@1.5.1` to pin an exact one. |
+| Web UI: `dsh plugin --profile web add dsh-chat-locator` | Most users. Installs the released version from npm; append `@1.6.0` to pin an exact one. |
 | Desktop: **Plugins** → **Add plugin** in the app | Desktop app users. No terminal, no pnpm — see [Desktop](#desktop). |
 | `dsh plugin --profile web add github:hawkongz/dsh-chat-locator` | The newest commit on `main`, without cloning by hand. Locks a commit rather than a version. |
 | [From a git clone](#install-from-a-git-clone) | Working on the plugin itself. |
@@ -251,7 +253,7 @@ __dshChatLocator.state()
 // }
 ```
 
-The prefix is the CSS Module hash of your DSH build — `xpvNua` is what DSH 0.2.1-rc.2 uses — and nothing depends on the value. The hook reports `railPrefix: null` whenever the rail is unmounted.
+The prefix is the CSS Module hash of your DSH build — `xpvNua` is what DSH 0.2.1-rc.2 uses, `SNx2jG` what 0.3.0-rc.1 uses — and nothing depends on the value. The hook reports `railPrefix: null` whenever the rail is unmounted.
 
 | What you see | What it means |
 | :--- | :--- |
@@ -276,7 +278,7 @@ Three constraints shaped the implementation, and each one is documented in full 
 
    The plugin does not read or rewrite that text. Its CSS only decides how many lines are shown, the font size, the width, the height, and which side the card opens to.
 
-Known boundaries — the upstream class-name contract, the 900px container cutoff, the 8px interaction strip the widened clip box adds — are listed in the same document.
+Known boundaries — the upstream class-name contract, the rail hiding itself once the slot gets too narrow (900px of conversation width in 0.2.x, a gutter narrower than 48px since 0.3), the 8px interaction strip the widened clip box adds — are listed in the same document.
 
 ## 📌 Topics
 
