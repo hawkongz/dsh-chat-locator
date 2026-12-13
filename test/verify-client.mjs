@@ -121,9 +121,11 @@ const persistedOf = (storage) => {
 };
 
 /** 假 DOM：一个真的内置轨道框架（可带诱饵），样式标签落进 head。 */
-const makeCandidate = (className, markPrefix) => ({
+const makeCandidate = (className, markPrefix, computedStyle) => ({
 	getAttribute: (name) => (name === 'class' ? className : null),
 	querySelector: (selector) => (markPrefix !== null && selector === '[class~="' + markPrefix + '_mark"]' ? {} : null),
+	// 带 computedStyle 时模拟 0.3 宿主：detectBuiltInSide 会读它判断内置贴哪一侧。
+	ownerDocument: computedStyle === undefined ? undefined : { defaultView: { getComputedStyle: () => computedStyle } },
 	isConnected: true,
 });
 function makeDocument(railProvider) {
@@ -257,13 +259,16 @@ check('模块 id 正确', definition.id === 'dsh-chat-locator', definition.id);
 
 const plugin = definition.factory(requireStub);
 const {
+	BUILTIN_FRAME_WIDTH_PX,
 	DEFAULTS,
 	FIELDS,
 	GRADIENT_WIDTHS,
 	PLUGIN_VERSION,
 	RAIL_FRAME_WIDTH_PX,
 	SETTINGS_FIELDS,
+	detectBuiltInSide,
 	discoverRail,
+	effectiveSide,
 	gradientWidthAt,
 	normalizeSettings,
 	previewMetrics,
@@ -271,7 +276,7 @@ const {
 	sameSettings,
 	tickRadius,
 } = plugin.diagnostics;
-check('diagnostics 每条出口都有读者（数量与预期一致）', Object.keys(plugin.diagnostics).length === 13, show(Object.keys(plugin.diagnostics)));
+check('diagnostics 每条出口都有读者（数量与预期一致）', Object.keys(plugin.diagnostics).length === 16, show(Object.keys(plugin.diagnostics)));
 
 console.log('');
 console.log('discoverRail');
@@ -295,6 +300,21 @@ check('空候选列表也返回 null', discoverRail({ querySelectorAll: () => []
 check('缺少 document 时无参调用返回 null（真正走到 undefined 分支）', typeof document === 'undefined' && discoverRail() === null, 'typeof document = ' + typeof document);
 
 console.log('');
+console.log('detectBuiltInSide（先量内置侧，再决定要不要镜像）');
+const detectTag = { textContent: '.eGxaPq_mark{height:2px}' };
+const frameWithStyle = (computed) => ({ ownerDocument: { defaultView: { getComputedStyle: () => computed } } });
+check('0.3 宿主：计算值 left:12px / right:auto 判为内置贴左', detectBuiltInSide(frameWithStyle({ left: '12px', right: 'auto' }), detectTag) === 'left');
+check('0.2 宿主：计算值 right:12px / left:auto 判为内置贴右', detectBuiltInSide(frameWithStyle({ left: 'auto', right: '12px' }), detectTag) === 'right');
+check('两边都量成 px 时，比谁更贴近贴边 12px', detectBuiltInSide(frameWithStyle({ left: '12px', right: '318px' }), detectTag) === 'left' && detectBuiltInSide(frameWithStyle({ left: '318px', right: '12px' }), detectTag) === 'right');
+let seenTag = null;
+const captureTag = { ownerDocument: { defaultView: { getComputedStyle: () => { seenTag = detectTag.textContent; return { left: '12px', right: 'auto' }; } } } };
+detectBuiltInSide(captureTag, detectTag);
+check('量之前摘掉覆盖样式、量完原样写回（否则镜像过的 left/right 会把自己认反）', seenTag === '' && detectTag.textContent === '.eGxaPq_mark{height:2px}', show(seenTag));
+check('读不到样式时按老宿主（右侧）算，0.2 的镜像规则不会误伤', detectBuiltInSide({}, detectTag) === 'right' && detectBuiltInSide({ ownerDocument: { defaultView: {} } }, detectTag) === 'right');
+check('effectiveSide：auto 跟随内置，显式侧照原样', effectiveSide({ side: 'auto' }, 'left') === 'left' && effectiveSide({ side: 'right' }, 'left') === 'right' && effectiveSide({ side: 'left' }, 'right') === 'left');
+check('内置框架宽是 28px（不长渐变时的镜像落点按它算）', BUILTIN_FRAME_WIDTH_PX === 28, String(BUILTIN_FRAME_WIDTH_PX));
+
+console.log('');
 console.log('长度渐变的曲线');
 check('渐变宽度表为 32 / 21 / 14', show(GRADIENT_WIDTHS) === show([32, 21, 14]), show(GRADIENT_WIDTHS));
 const stepsFromPeak = [...GRADIENT_WIDTHS, 12].slice(1).map((width, index) => GRADIENT_WIDTHS[index] - width);
@@ -310,7 +330,7 @@ const FACTORY_SETTINGS = {
 	enabled: true,
 	gradient: true,
 	thickness: 2,
-	side: 'right',
+	side: 'auto',
 	previewLines: 3,
 	previewFontSize: 12,
 	previewWidth: 300,
@@ -337,7 +357,7 @@ check('null / 数组 / 字符串等损坏存量都回落默认（不再抛错）
 check('粗细超上限夹到 8', normalizeSettings({ thickness: 99 }).thickness === 8);
 check('粗细低于下限夹到 1', normalizeSettings({ thickness: 0 }).thickness === 1);
 check('非数字粗细回落默认', normalizeSettings({ thickness: 'thick' }).thickness === DEFAULTS.thickness);
-check('未知轨道侧回落右侧，left 保留', normalizeSettings({ side: 'up' }).side === 'right' && normalizeSettings({ side: 'left' }).side === 'left');
+check('未知轨道侧回落「跟随内置」，left / right 原样保留', normalizeSettings({ side: 'up' }).side === 'auto' && normalizeSettings({ side: 'left' }).side === 'left' && normalizeSettings({ side: 'right' }).side === 'right');
 check('预览行数越界夹到 6', normalizeSettings({ previewLines: 42 }).previewLines === 6);
 check('预览字号越界夹到 18 / 低于下限夹到 10', normalizeSettings({ previewFontSize: 99 }).previewFontSize === 18 && normalizeSettings({ previewFontSize: 2 }).previewFontSize === 10);
 check('预览宽度越界夹到 420 / 低于下限夹到 200', normalizeSettings({ previewWidth: 9999 }).previewWidth === 420 && normalizeSettings({ previewWidth: 10 }).previewWidth === 200);
@@ -397,6 +417,22 @@ for (const label of ['right', 'left']) {
 	check(label + ' 规则不含 undefined/NaN', !css.includes('undefined') && !css.includes('NaN'), css);
 }
 
+console.log('');
+console.log('轨道侧：两代宿主各有一套镜像几何');
+const newHostRight = railStyleText('eGxaPq', { ...base, side: 'right' }, 'left');
+const newHostLeft = railStyleText('eGxaPq', { ...base, side: 'left' }, 'left');
+check('跟随内置 = 不写镜像（老宿主与「显式右侧」逐字相同）', right === railStyleText('eGxaPq', { ...base, side: 'right' }, 'right'));
+check('跟随内置在新宿主上也不写镜像（与「显式左侧」逐字相同）', railStyleText('eGxaPq', base, 'left') === newHostLeft);
+check('新宿主 + 右侧：框架落到「2 × 槽宽 + 正文宽 - 48px」（36px 框架 + 12px 贴边）', newHostRight.includes('.eGxaPq_frame{left:calc(200% + var(--dsh-chat-content-width, 0px) - 48px) !important;right:auto !important}'), newHostRight);
+check('新宿主 + 右侧：刻度改贴右端并把 transform-origin 一起镜像', newHostRight.includes('.eGxaPq_mark::before{left:auto !important;right:0 !important;transform-origin:100% 50% !important}'));
+check('新宿主 + 右侧：焦点环回到右端', newHostRight.includes('.eGxaPq_mark:focus-visible::after{inset:0 0 0 auto !important}'));
+check('新宿主 + 右侧：预览改到轨道左侧展开', newHostRight.includes('.eGxaPq_preview{left:auto !important;right:calc(100% + 10px) !important}'));
+check('新宿主 + 右侧：进场动画从右滑入（自有 keyframes 名）', newHostRight.includes('@keyframes eGxaPq_dsh-chat-locator-preview-enter-right{0%{opacity:0;transform:translate(4px)}') && newHostRight.includes('animation:.12s ease-out eGxaPq_dsh-chat-locator-preview-enter-right !important'));
+check('新宿主 + 左侧：与内置同侧，一条左右定位都不写', !newHostLeft.includes('_frame{left:') && !newHostLeft.includes('_frame{right:') && !newHostLeft.includes('_mark::before{left:auto'), newHostLeft);
+check('渐变关掉时右侧落点按 28px 框架算（12 + 28 = 40）', railStyleText('eGxaPq', { ...base, gradient: false, side: 'right' }, 'left').includes('- 40px) !important;right:auto !important}'));
+check('预览宽度：老宿主沿用 100cqw 夹取，新宿主改用视口宽', right.includes('width:min(300px, 100cqw - 120px) !important}') && newHostLeft.includes('width:min(300px, calc(100vw - 120px)) !important}'));
+check('新宿主 + 右侧的规则同样花括号配平、不含 undefined/NaN', newHostRight.split('{').length === newHostRight.split('}').length && !newHostRight.includes('undefined') && !newHostRight.includes('NaN'));
+
 // ---------------------------------------------------------------------------
 // apply 端到端：字典、设置策略、样式挂载、设置页、排障钩子与清理
 // ---------------------------------------------------------------------------
@@ -425,7 +461,16 @@ const debug = main.window.__dshChatLocator;
 check('排障钩子暴露版本与状态', debug?.version === PLUGIN_VERSION && debug.state().railPrefix === 'eGxaPq' && debug.state().railFound === true, show(debug?.version));
 check('client.js 的 PLUGIN_VERSION 与 package.json 的 version 一致', PLUGIN_VERSION === packageJson.version, 'client.js=' + PLUGIN_VERSION + ' package.json=' + packageJson.version);
 check('排障钩子带上生效配置', debug.state().config.thickness === 4 && debug.state().config.side === 'left');
-check('排障钩子的状态只有轨道字段', show(Object.keys(debug.state()).sort()) === show(['config', 'railFound', 'railPrefix', 'rules']), show(Object.keys(debug.state()).sort()));
+check('排障钩子的状态只有轨道字段', show(Object.keys(debug.state()).sort()) === show(['builtInSide', 'config', 'railFound', 'railPrefix', 'rules']), show(Object.keys(debug.state()).sort()));
+
+// 0.3 宿主：框架 computed left:12px —— 内置贴左，选「右侧」才该镜像。
+const gutterHost = boot({
+	storage: makeStorage(JSON.stringify({ side: 'right' })),
+	railProvider: () => makeCandidate('eGxaPq_frame', 'eGxaPq', { left: '12px', right: 'auto' }),
+});
+check('DSH 0.3 宿主（内置 left:12px）：选右侧会镜像到对话区右缘', styleTextOf(gutterHost.headChildren).includes('.eGxaPq_frame{left:calc(200% + var(--dsh-chat-content-width, 0px) - 48px) !important;right:auto !important}'), styleTextOf(gutterHost.headChildren).slice(0, 200));
+check('排障钩子报出量到的内置侧（left）', gutterHost.window.__dshChatLocator.state().builtInSide === 'left');
+dispose(gutterHost);
 
 // store 契约自查：桩必须和真实 createSnapshotStore 一样会冻结、会按引用判等短路。
 // 这两条不是在测插件，而是在保护套件本身 —— 桩一旦退化成「永远 flush 的宽松 store」，

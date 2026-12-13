@@ -1,7 +1,7 @@
 /**
  * dsh-chat-locator —— 浏览器半侧（DSH 页面）。
  *
- * 目标：把对话页右侧那条「对话定位条」（每轮一枚刻度的轮次轨道）变成可配置、
+ * 目标：把对话页那条「对话定位条」（每轮一枚刻度的轮次轨道）变成可配置、
  * 可持久化的插件能力，并在设置面板里给出「对话定位条」配置页：
  * 横线粗细、轨道左右侧、悬停预览的行数 / 字号 / 宽度、悬停处沿轨道收拢的
  * 刻度长度渐变，以及一键「恢复默认」。
@@ -23,6 +23,11 @@
  *    超长自动省略。本插件不读也不改写那份正文，只决定它的行数、字号、宽度
  *    与展开方向。
  *
+ * 这三条之外还有一条硬约束：内置轨道贴哪一侧是**宿主自己变的**（0.2.x 贴右；0.3 起贴左，
+ * 而且定位条槽从「铺满对话区」缩成了「左侧沟槽」）。所以「轨道侧」不能照着一代宿主写死 ——
+ * 发现轨道时先量出内置的那一侧，只有用户明确选了另一侧才写镜像规则，镜像的落点也按那一代
+ * 槽的几何算（见 railStyleText / detectBuiltInSide）。
+ *
  * @module dsh-chat-locator/client
  */
 window.__ModuleLoader__.load({
@@ -37,7 +42,7 @@ window.__ModuleLoader__.load({
 		const STYLE_TAG_ID = 'chat-locator/rail.css';
 
 		/** 版本，随排障钩子一起暴露；与 package.json 的 version 由自检钉住。 */
-		const PLUGIN_VERSION = '1.5.1';
+		const PLUGIN_VERSION = '1.6.0';
 
 		/** 轨道未出现时的重扫间隔（毫秒）；避免在流式渲染期间反复遍历 DOM。 */
 		const RESCAN_INTERVAL_MS = 400;
@@ -68,6 +73,9 @@ window.__ModuleLoader__.load({
 		 * 也一并成为交互面；关掉长度渐变时不加宽，因为那时没有尖端要画。
 		 */
 		const RAIL_FRAME_WIDTH_PX = GRADIENT_PEAK_PX + 4;
+
+		/** 内置框架的宽度：0.2.x 与 0.3 起都是 28px（框架就是刻度的裁剪盒）。 */
+		const BUILTIN_FRAME_WIDTH_PX = 28;
 
 		/** 正文行高倍数：内置是 12px 正文配 18px 行高。 */
 		const PREVIEW_LINE_RATIO = 1.5;
@@ -108,7 +116,7 @@ window.__ModuleLoader__.load({
 			enabled: { control: 'toggle', title: 'enableTitle', desc: 'enableDesc', default: true, normalize: (value) => value !== false },
 			gradient: { control: 'toggle', title: 'gradientTitle', desc: 'gradientDesc', default: true, normalize: (value) => value !== false },
 			thickness: { control: 'stepper', title: 'thicknessTitle', desc: 'thicknessDesc', ...numberField(2, 1, 8) },
-			side: { control: 'segment', title: 'sideTitle', desc: 'sideDesc', default: 'right', normalize: (value) => (value === 'left' ? 'left' : 'right') },
+			side: { control: 'segment', title: 'sideTitle', desc: 'sideDesc', default: 'auto', normalize: (value) => (value === 'left' || value === 'right' ? value : 'auto') },
 			previewLines: { control: 'stepper', title: 'previewLinesTitle', desc: 'previewLinesDesc', ...numberField(3, 1, 6) },
 			previewFontSize: { control: 'stepper', title: 'fontSizeTitle', desc: 'fontSizeDesc', ...numberField(12, 10, 18) },
 			previewWidth: { control: 'stepper', title: 'widthTitle', desc: 'widthDesc', ...numberField(300, 200, 420, 20) },
@@ -134,9 +142,17 @@ window.__ModuleLoader__.load({
 			return true;
 		}
 
+		/**
+		 * 当前生效的轨道侧：'auto' 跟着内置走，其余按用户明确选的那一侧。
+		 * 小样与覆盖样式都从这里取，避免两处各判一次 'auto'。
+		 */
+		function effectiveSide(config, builtInSide) {
+			return config.side === 'auto' ? builtInSide : config.side;
+		}
+
 		const zh = {
 			nav: '对话定位条',
-			intro: '调整对话定位条：刻度横线粗细、轨道贴在左侧还是右侧、悬停预览的行数 / 字号 / 宽度。悬停时被指向的那根刻度最长，沿轨道向外按曲线依次收拢（32 / 21 / 14 / 12px）：紧挨着的那两格明显更短，之后缓缓收尾，是一条凸向轨道的弯钩，不是等差的直线；长度渐变也可以单独关掉。设置保存在此浏览器的本地存储里，重启浏览器后依然生效，但不会跨浏览器或跨设备同步；「恢复默认」可一键回到出厂值。',
+			intro: '调整对话定位条：刻度横线粗细、轨道贴在哪一侧、悬停预览的行数 / 字号 / 宽度。悬停时被指向的那根刻度最长，沿轨道向外按曲线依次收拢（32 / 21 / 14 / 12px）：紧挨着的那两格明显更短，之后缓缓收尾，是一条凸向轨道的弯钩，不是等差的直线；长度渐变也可以单独关掉。设置保存在此浏览器的本地存储里，重启浏览器后依然生效，但不会跨浏览器或跨设备同步；「恢复默认」可一键回到出厂值。',
 			enableTitle: '显示对话定位条',
 			enableDesc: '关闭后整条轨道隐藏；对话内容、轮次跳转与历史分页都不受影响。',
 			gradientTitle: '长度渐变',
@@ -144,7 +160,8 @@ window.__ModuleLoader__.load({
 			thicknessTitle: '横线粗细',
 			thicknessDesc: '每轮对话那根刻度的线宽，当前 {value}px。加粗只会让刻度更醒目，不会改变刻度间距。',
 			sideTitle: '轨道位置',
-			sideDesc: '轨道贴在对话区的哪一侧；悬停预览会自动改到另一侧展开，不遮住正文。',
+			sideDesc: '轨道贴在对话区的哪一侧。「跟随内置」不覆盖宿主自己的位置（DSH 0.3 起内置在左侧）；选左 / 右才会把整条轨道镜像过去，悬停预览始终改到轨道对侧展开，不遮住正文。',
+			sideAuto: '跟随内置',
 			sideRight: '右侧',
 			sideLeft: '左侧',
 			previewLinesTitle: '预览正文行数',
@@ -154,7 +171,7 @@ window.__ModuleLoader__.load({
 			widthTitle: '预览框宽度',
 			widthDesc: '预览卡的宽度，当前 {value}px；对话区较窄时会自动收缩，不会顶出可视范围。',
 			resetTitle: '恢复默认',
-			resetDesc: '把上面各项恢复成出厂值：渐变开、粗细 2px、轨道在右侧、3 行、12px 字号、300px 宽。',
+			resetDesc: '把上面各项恢复成出厂值：渐变开、粗细 2px、轨道跟随内置、3 行、12px 字号、300px 宽。',
 			resetDescDefault: '当前各项都已经是出厂值。',
 			reset: '恢复默认',
 			sampleTitle: '预览效果（示例）',
@@ -175,7 +192,8 @@ window.__ModuleLoader__.load({
 			thicknessTitle: 'Tick thickness',
 			thicknessDesc: 'Line height of one turn tick, currently {value}px. Thicker ticks only read stronger; tick spacing is unchanged.',
 			sideTitle: 'Track side',
-			sideDesc: 'Which side of the conversation the track hugs; the hover preview always opens on the other side.',
+			sideDesc: 'Which side of the conversation the track hugs. Match built-in leaves the host’s own placement alone (left since DSH 0.3); picking left or right mirrors the whole rail there, and the hover preview always opens on the opposite side so it never covers the text.',
+			sideAuto: 'Match built-in',
 			sideRight: 'Right',
 			sideLeft: 'Left',
 			previewLinesTitle: 'Preview body lines',
@@ -185,7 +203,7 @@ window.__ModuleLoader__.load({
 			widthTitle: 'Preview card width',
 			widthDesc: 'Width of the preview card, currently {value}px; it shrinks automatically inside a narrow conversation column.',
 			resetTitle: 'Restore defaults',
-			resetDesc: 'Puts everything above back to factory values: gradient on, 2px thickness, right side, 3 lines, 12px text, 300px wide.',
+			resetDesc: 'Puts everything above back to factory values: gradient on, 2px thickness, the built-in side, 3 lines, 12px text, 300px wide.',
 			resetDescDefault: 'Everything is already at its factory value.',
 			reset: 'Restore defaults',
 			sampleTitle: 'Preview (sample)',
@@ -293,6 +311,9 @@ window.__ModuleLoader__.load({
 		//#endregion
 
 		//#region 定位条样式覆盖
+		/** 最近一次量到的内置侧：设置页小样在「跟随内置」时按它画（没量到就当老宿主）。 */
+		let builtInSideCache = 'right';
+
 		/** 找到内置定位条的框架元素并返回类名前缀；轨道未渲染时返回 null。 */
 		function discoverRail(scope) {
 			const root = scope ?? (typeof document === 'undefined' ? null : document);
@@ -313,6 +334,44 @@ window.__ModuleLoader__.load({
 				}
 			}
 			return null;
+		}
+
+		/**
+		 * 量出内置轨道贴在哪一侧。
+		 *
+		 * 0.2.x 的槽铺满整个对话区、框架写 right:12px；0.3 起槽缩成左侧沟槽、框架写
+		 * left:12px。两代在 computed style 上一定分得开：没写的那一边要么是 auto，
+		 * 要么是量出来的 px；写了的那一边是 12px。轨道被容器查询藏起来时读到的是计算值
+		 * （"12px" / "auto"），照样分得开。
+		 *
+		 * 读之前必须把自己的覆盖样式摘掉：镜像改的正是 left/right 这两个属性，带着它读
+		 * 会把两代认反（认反之后「选左」会镜像回右，来回跳）。标签本来是空的时候不用摘。
+		 */
+		function detectBuiltInSide(frame, tag) {
+			const saved = tag.textContent;
+			if (saved !== '') tag.textContent = '';
+			let left = '';
+			let right = '';
+			try {
+				const view = frame.ownerDocument?.defaultView ?? (typeof window === 'undefined' ? null : window);
+				const style = view !== null && typeof view.getComputedStyle === 'function' ? view.getComputedStyle(frame) : null;
+				if (style !== null) {
+					left = style.left;
+					right = style.right;
+				}
+			} finally {
+				if (saved !== '') tag.textContent = saved;
+			}
+			if (right === 'auto' && left !== 'auto') return 'left';
+			if (left === 'auto' && right !== 'auto') return 'right';
+			const leftInset = Number.parseFloat(left);
+			const rightInset = Number.parseFloat(right);
+			if (Number.isFinite(leftInset) && Number.isFinite(rightInset)) {
+				// 两边都是 px：内置那侧是贴边 12px，镜像那侧是量出来的（≥ 40px）。
+				return Math.abs(leftInset - RAIL_INSET_PX) <= Math.abs(rightInset - RAIL_INSET_PX) ? 'left' : 'right';
+			}
+			// 读不到（桩环境 / 样式表还没落地）时按老宿主算：0.2.x 的镜像规则不会误伤。
+			return 'right';
 		}
 
 		/**
@@ -382,8 +441,16 @@ window.__ModuleLoader__.load({
 			return below + ',' + above;
 		}
 
-		/** 由配置生成覆盖样式：刻度粗细、轨道侧、悬停曲线渐变、预览字号/宽度/行数。 */
-		function railStyleText(prefix, config) {
+		/**
+		 * 由配置生成覆盖样式：刻度粗细、轨道侧、悬停曲线渐变、预览字号/宽度/行数。
+		 *
+		 * @param prefix - 内置轨道的 CSS Module 类名前缀。
+		 * @param config - 归一化后的配置。
+		 * @param builtInSide - 内置轨道贴在哪一侧：0.2.x 是 'right'（槽铺满整个对话区、
+		 *   框架写 right:12px），0.3 起是 'left'（槽缩成左侧沟槽、框架写 left:12px）。
+		 *   两代槽的几何不同，所以它同时决定镜像落点与预览宽度的夹取基准。
+		 */
+		function railStyleText(prefix, config, builtInSide = 'right') {
 			const classOf = (suffix) => '.' + prefix + '_' + suffix;
 			const rules = [];
 			if (!config.enabled) {
@@ -391,7 +458,12 @@ window.__ModuleLoader__.load({
 				return rules.join('');
 			}
 			rules.push(classOf('mark') + '::before{height:' + config.thickness + 'px !important;border-radius:' + tickRadius(config.thickness) + 'px !important}');
-			if (config.side === 'left') {
+			// 0.3 起 slot 只有「(对话区 - 正文宽) / 2」那么宽（左侧沟槽），0.2.x 则铺满整个
+			// 对话区。镜像落点、预览宽度的夹取基准，都得按这一代槽的几何来算。
+			const gutter = builtInSide === 'left';
+			const side = effectiveSide(config, builtInSide);
+			const frameWidth = config.gradient ? RAIL_FRAME_WIDTH_PX : BUILTIN_FRAME_WIDTH_PX;
+			if (side !== builtInSide && side === 'left') {
 				// 轨道镜像到左侧。frame 的定位祖先是覆盖整个对话区的定位条槽（padding box
 				// 就是整个对话区），所以内置的 right:12px 对应 left:12px；不要再减
 				// composer-side-clearance —— 那是正文列的留白，减掉会越过对话区左边缘被裁掉。
@@ -409,6 +481,20 @@ window.__ModuleLoader__.load({
 				// 直接改写 animation，顺序就与结论无关。reduced-motion 再单独兜一层。
 				const enter = prefix + '_dsh-chat-locator-preview-enter';
 				rules.push('@keyframes ' + enter + '{0%{opacity:0;transform:translate(-4px)}to{opacity:1;transform:translate(0)}}');
+				rules.push(classOf('preview') + '{animation:.12s ease-out ' + enter + ' !important}');
+				rules.push('@media (prefers-reduced-motion:reduce){' + classOf('preview') + '{animation:none !important}}');
+			} else if (side !== builtInSide) {
+				// 新宿主（0.3 起，内置贴左）镜像到右。沟槽宽 G = (对话区 - 正文宽) / 2，
+				// 「槽左边缘 + 2G + 正文宽」就是对话区右边缘；left 的百分比按槽宽算，
+				// 200% 正好是 2G —— 于是落点 = 对话区右边缘 - 贴边 12px - 框架宽，与内置左轨对称。
+				rules.push(classOf('frame') + '{left:calc(200% + var(--dsh-chat-content-width, 0px) - ' + (RAIL_INSET_PX + frameWidth) + 'px) !important;right:auto !important}');
+				// 刻度贴到框架右端：内置 0.3 的 ::before 是 left:0 + transform-origin:0，逐项镜像回去。
+				rules.push(classOf('mark') + '::before{left:auto !important;right:0 !important;transform-origin:100% 50% !important}');
+				rules.push(classOf('mark') + ':focus-visible::after{inset:0 0 0 auto !important}');
+				rules.push(classOf('preview') + '{left:auto !important;right:calc(100% + 10px) !important}');
+				// 进场动画同样镜像：预览从轨道右侧滑入。
+				const enter = prefix + '_dsh-chat-locator-preview-enter-right';
+				rules.push('@keyframes ' + enter + '{0%{opacity:0;transform:translate(4px)}to{opacity:1;transform:translate(0)}}');
 				rules.push(classOf('preview') + '{animation:.12s ease-out ' + enter + ' !important}');
 				rules.push('@media (prefers-reduced-motion:reduce){' + classOf('preview') + '{animation:none !important}}');
 			}
@@ -432,8 +518,12 @@ window.__ModuleLoader__.load({
 			// 或把字放大，多出来的部分就只会被裁掉 —— 让 --turn-preview-height 按同一
 			// 套行高算出来，卡片的 max-height 与 top 夹取都引用它。
 			rules.push(classOf('frame') + '{--turn-preview-height:' + metrics.height + 'px !important}');
-			// 宽度沿用内置的容器夹取写法（100cqw - 120px），所以窄窗口不会顶出可视范围。
-			rules.push(classOf('preview') + '{width:min(' + config.previewWidth + 'px, 100cqw - 120px) !important}');
+			// 预览卡宽度：老宿主的 100cqw 是整个对话区，沿用内置的容器夹取最稳；新宿主的
+			// 100cqw 变成了左侧沟槽（宽窗口下几百 px，窄窗口下一百来 px），再拿它夹取会把
+			// 卡片压成一条竖排 —— 那正是 1.5.x 在 0.3 上「预览框文字挤成一列」的原因。
+			rules.push(classOf('preview') + '{width:' + (gutter
+				? 'min(' + config.previewWidth + 'px, calc(100vw - 120px))'
+				: 'min(' + config.previewWidth + 'px, 100cqw - 120px)') + ' !important}');
 			// 纯文本呈现：先归一空白（杜绝空白行），再按配置行数截断。
 			rules.push(classOf('previewPrompt') + ',' + classOf('previewResponse') + '{white-space:normal !important;overflow-wrap:anywhere !important}');
 			// 字号与行高成对改写：只改字号会让行高与卡片高度对不上。
@@ -459,18 +549,21 @@ window.__ModuleLoader__.load({
 			let lastScan = 0;
 			let text = '';
 			let timer = null;
+			let builtInSide = 'right';
 			let cachedPrefix = null;
 			let cachedConfig = null;
+			let cachedBuiltIn = null;
 			let cachedText = '';
-			// 规则文本只在「前缀或配置」真的变化时重算：MutationObserver 每个变更批次都会
+			// 规则文本只在「前缀、配置或内置侧」真的变化时重算：MutationObserver 每个变更批次都会
 			// 回调一次，每次重拼整段 CSS 是白烧 CPU（流式渲染期间尤甚）；createStore 只在
 			// 配置确实不同时才换新的快照对象，所以按对象身份比较即可。
-			const styleTextFor = (discovered, config) => {
+			const styleTextFor = (discovered, config, builtIn) => {
 				if (discovered === null) return '';
-				if (discovered === cachedPrefix && config === cachedConfig) return cachedText;
+				if (discovered === cachedPrefix && config === cachedConfig && builtIn === cachedBuiltIn) return cachedText;
 				cachedPrefix = discovered;
 				cachedConfig = config;
-				cachedText = railStyleText(discovered, config);
+				cachedBuiltIn = builtIn;
+				cachedText = railStyleText(discovered, config, builtIn);
 				return cachedText;
 			};
 			const scheduleRescan = () => {
@@ -497,10 +590,13 @@ window.__ModuleLoader__.load({
 						if (found !== null) {
 							prefix = found.prefix;
 							frame = found.frame;
+							// 先量内置侧再写样式：量的时候覆盖样式是被摘掉的（见 detectBuiltInSide）。
+							builtInSide = detectBuiltInSide(frame, tag);
+							builtInSideCache = builtInSide;
 						}
 					}
 				}
-				const next = styleTextFor(prefix, policy.getSnapshot());
+				const next = styleTextFor(prefix, policy.getSnapshot(), builtInSide);
 				if (next === text) return;
 				text = next;
 				tag.textContent = next;
@@ -526,6 +622,7 @@ window.__ModuleLoader__.load({
 					return {
 						railPrefix: found ? prefix : null,
 						railFound: found,
+						builtInSide: found ? builtInSide : null,
 						rules: text,
 						config: policy.getSnapshot(),
 					};
@@ -723,7 +820,7 @@ window.__ModuleLoader__.load({
 		 * 收拢，关掉时所有刻度一律内置宽度（与真实轨道的两种状态一致）。
 		 */
 		function Sample({ config, t }) {
-			const side = config.side === 'left' ? 'left' : 'right';
+			const side = effectiveSide(config, builtInSideCache);
 			const tickCount = 2 * GRADIENT_REACH + 1;
 			const hoveredIndex = GRADIENT_REACH;
 			const metrics = previewMetrics(config);
@@ -829,8 +926,9 @@ window.__ModuleLoader__.load({
 						value,
 						label: t(spec.title),
 						options: [
-							{ id: 'right', label: t('sideRight') },
+							{ id: 'auto', label: t('sideAuto') },
 							{ id: 'left', label: t('sideLeft') },
+							{ id: 'right', label: t('sideRight') },
 						],
 						onChange: (next) => update(field, next),
 					});
@@ -910,13 +1008,16 @@ window.__ModuleLoader__.load({
 			apply,
 			// 纯函数出口：自检直接消费这些键。加新键时请一并给出读者，否则就是不出声的死出口。
 			diagnostics: {
+				BUILTIN_FRAME_WIDTH_PX,
 				DEFAULTS,
 				FIELDS,
 				GRADIENT_WIDTHS,
 				PLUGIN_VERSION,
 				RAIL_FRAME_WIDTH_PX,
 				SETTINGS_FIELDS,
+				detectBuiltInSide,
 				discoverRail,
+				effectiveSide,
 				gradientWidthAt,
 				normalizeSettings,
 				previewMetrics,

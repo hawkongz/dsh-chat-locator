@@ -163,18 +163,30 @@ plugin widens the frame to longest tick + 4px (36px). Ticks stay right-aligned, 
 the extra width is pure headroom. The frame is also the rail's click surface, which is the one
 visible side effect — see [Known Boundaries](#-known-boundaries).
 
-### Left mode, and why it is more than a mirror
+### The rail side is measured, not assumed
 
-The frame's containing block is the rail slot's padding box, which spans the whole conversation
-area, so the built-in `right:12px` mirrors cleanly to `left:12px`. The pre-1.5.0 rule instead
-subtracted the composer-side clearance and measured `left:-20px`, putting the frame outside the
-chat area where the sticky layout clipped it away entirely.
+DSH 0.2.x keeps the rail on the **right** of a slot that spans the whole conversation area, so its
+`right:12px` mirrors cleanly to `left:12px`. DSH 0.3.0-rc.1 moved it: the slot is now a **left
+gutter** `(100% - content width) / 2` wide, the frame is `left:12px`, and the preview opens to the
+right. Hard-coding either generation breaks the other — and 1.5.x broke on 0.3 in two visible
+ways: "right side" became a no-op (the rail never left the left), and the preview width
+`min(Npx, 100cqw - 120px)` was clamped against the gutter instead of the conversation area,
+squeezing the card into a narrow column.
 
-Beyond the frame, four things have to move together: `::before` goes to `left:0` **and** its
-`transform-origin` to `0 50%` (the built-in origin is `100%`, so without this mirror normal ticks
-sit 8px in from the edge, unloaded ones 12px); the keyboard focus ring moves to the left; the
-button keeps the full frame width as the hover/click surface, so only `::before` moves; and the
-preview opens on the right of the rail. The enter animation uses the plugin's own keyframes name
+The plugin therefore measures the built-in side when it discovers the rail
+(`detectBuiltInSide`): it empties its own style tag first — the mirrored `left` / `right` are
+exactly what is being measured — reads `getComputedStyle(frame).left/right`, and restores the tag
+in the same task. A 12px inset on the left means a 0.3 gutter, on the right a 0.2 span. Mirror
+rules are written only when the user picks the side the host does *not* use, so "Match built-in"
+is the absence of overrides — which is why it is the factory default now. On 0.3 the mirror lands
+at `left: calc(200% + var(--dsh-chat-content-width) - <12 + frame width>px)`: the gutter is `G`
+wide, `200%` is `2G`, and `2G + content` is the conversation area's width.
+
+Beyond the frame, four things move together in each direction: `::before` goes to the outer end
+**and** its `transform-origin` follows it (the built-in origin is `100%`, so without this mirror
+normal ticks sit 8px in from the edge, unloaded ones 12px); the keyboard focus ring moves to the
+same end; the button keeps the full frame width as the hover/click surface, so only `::before`
+moves; and the preview opens on the inside of the rail. The enter animation uses the plugin's own keyframes name
 with `animation !important` and a `prefers-reduced-motion` guard, so it does not depend on
 stylesheet order.
 
@@ -191,7 +203,7 @@ row.
 
 ## ✅ Verification Status
 
-`node test/verify-client.mjs` runs **151 assertions** in under a second — no network, no browser,
+`node test/verify-client.mjs` runs **171 assertions** in under a second — no network, no browser,
 no install step. `npm test` syntax-checks both halves first, and the release workflow runs the
 same command before publishing. Everything is exercised against stubs, except the geometry.
 
@@ -199,7 +211,7 @@ What the suite does **not** prove, and what was checked elsewhere:
 
 | Area | How it is covered |
 | :--- | :--- |
-| CSS generation, config normalization, settings page | 151 Node assertions against stubs — exact strings and numbers are pinned deliberately, so a deliberate change must update them. |
+| CSS generation, config normalization, settings page | 171 Node assertions against stubs — exact strings and numbers are pinned deliberately, so a deliberate change must update them. |
 | Rendered geometry | Measured in headless Chrome against the exact built-in CSS/DOM, in both the sticky and absolute layout variants. Left mode lands at `chatFrame.x + 12`; ticks align; the hovered active tick tapers 32 / 21 / 14. |
 | Live DSH page | Verified against DSH 0.2.1-rc.2 for layout variant, stylesheet order (plugin before `ui-chat`), and the observed class prefix. |
 | Aesthetics, and the last mile of a live CSS injection | **Not machine-checked.** Whether the arc looks right, and whether the 1.5.0 left-hand CSS injects cleanly into a real conversation, are for your eyes — the headless client could not reopen a multi-turn session for that final check. |
@@ -220,8 +232,9 @@ hover, or pixel regressions. That is what the headless runs above were for.
   and Safari all ship it). The 32px peak rule and the "below" chain have no `:has()`, so without
   it the hovered tick still lengthens and ticks below the pointer still taper; only the
   `:has()`-based "above" chain is skipped.
-* **The rail hides itself at or below 900px** of container width, via a shipped `@container`
-  rule. The plugin does not force it back.
+* **The rail hides itself** when its slot gets too narrow, via shipped `@container` rules — at or
+  below 900px of conversation width in 0.2.x, and below 48px of gutter width (74px in the main
+  conversation variant) since 0.3. The plugin does not force it back.
 * **Thickness caps at 8px** because the tick row height is fixed at 10px; thicker ticks would
   overlap each other.
 * **The frame widening has a side effect.** To avoid clipping the 32px peak, the frame goes from

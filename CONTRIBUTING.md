@@ -44,7 +44,7 @@ itself, and there is no build step.
 ```bash
 git clone https://github.com/hawkongz/dsh-chat-locator.git
 cd dsh-chat-locator
-node test/verify-client.mjs     # 151 assertions
+node test/verify-client.mjs     # 171 assertions
 ```
 
 To try it against a real DSH instance, install the working copy into a profile and restart the

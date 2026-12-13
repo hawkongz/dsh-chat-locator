@@ -28,7 +28,7 @@
 
 ---
 
-DSH draws a turn rail down the edge of every conversation: one tick per turn, so you can see where you are in a long session and jump between turns. It is a good rail with three opinions baked into it. Ticks are always 2px. The rail always sits on the right. And pointing at a tick tells you nothing about what that turn contains, so finding a specific turn in a long conversation means hovering ticks one at a time.
+DSH draws a turn rail down the edge of every conversation: one tick per turn, so you can see where you are in a long session and jump between turns. It is a good rail with three opinions baked into it. Ticks are always 2px. Which side the rail sits on is the host's call (right in 0.2.x, moved to the left in 0.3). And pointing at a tick tells you nothing about what that turn contains, so finding a specific turn in a long conversation means hovering ticks one at a time.
 
 None of that is configurable. The rail is rendered directly by `ChatView` inside `@deepseek-ai/dsh-client-ui-chat`; the Slot system gives it no seat, and no setting for thickness or side is exposed anywhere.
 
@@ -37,7 +37,7 @@ None of that is configurable. The rail is rendered directly by `ChatView` inside
 ## ✨ Features
 
 - **Tick thickness (横线粗细):** 1–8px instead of a fixed 2px. Only the line width changes; the 10px tick spacing stays put.
-- **Rail side (轨道位置):** Left or right. The hover preview automatically opens on the opposite side, so it never covers the text you are reading.
+- **Rail side (轨道位置):** Match built-in, left, or right. Match built-in leaves the host's own placement alone (right in 0.2.x, left since 0.3); picking a side mirrors the whole rail there. The hover preview always opens on the opposite side, so it never covers the text you are reading.
 - **Hover preview:** The built-in plain-text card showing that turn's prompt and response. The plugin does not build it and never reads the text — it only styles the card: line count, font size, width, how tall it may grow, and which side it opens to. The built-in plain-text rendering (which never includes thinking content) is left alone.
 - **Preview line count (预览正文行数):** 1–6 lines. The card really grows — only the overflow is clipped.
 - **Preview font size and width (预览字号 / 预览框宽度):** 10–18px and 200–420px. Font size and line height scale as a pair, so enlarging the text never crowds or clips it.
@@ -211,10 +211,10 @@ Settings are stored in **this browser's local storage** (key `dsh.chat-locator.s
 | Show the locator rail<br>`显示对话定位条` | On | On / Off | Hides the whole rail. Turn jumping and unloaded-turn paging are unaffected. |
 | Length gradient<br>`长度渐变` | On | On / Off | The curved taper that lengthens the hovered tick and its neighbours. Off returns the ticks to their built-in lengths (12px normally, 18px on the hovered tick); the rail, jumping, paging, and the preview are untouched. |
 | Tick thickness<br>`横线粗细` | 2px | 1–8px | The line width of each turn's tick. Tick spacing stays at 10px, so 8px is the practical ceiling. |
-| Rail side<br>`轨道位置` | Right | Left / Right | Which edge of the conversation area the rail hugs. The hover preview opens on the opposite side automatically. |
+| Rail side<br>`轨道位置` | Match built-in | Match built-in / Left / Right | Which edge of the conversation area the rail hugs. Match built-in leaves the host's placement alone (right in 0.2.x, left since 0.3); picking a side mirrors the rail there. The hover preview always opens on the opposite side. |
 | Preview line count<br>`预览正文行数` | 3 | 1–6 | How many lines of the response to show. The card grows with the content; only the overflow is clipped. |
 | Preview font size<br>`预览字号` | 12px | 10–18px | The card's font size. Line height scales with it at 1.5×, and the card height counts both the prompt and body line heights — 100px at 12px / 3 lines, 148px at 16px / 4 lines, 217px at 18px / 6 lines — so larger text is never clipped. |
-| Preview card width<br>`预览框宽度` | 300px | 200–420px | The card's width. It keeps the built-in container clamp, so it shrinks automatically in a narrow window. |
+| Preview card width<br>`预览框宽度` | 300px | 200–420px | The card's width. It shrinks automatically in a narrow window; since 0.3 the host turns the rail slot into a narrow left gutter, so the card is clamped against the viewport instead of that gutter. |
 | Restore defaults<br>`恢复默认` | — | — | Back to factory values. Only deviations are ever stored, so the button is greyed out exactly when there is nothing to clear; clearing is one write and also drops keys left by older versions. |
 
 ### The length gradient
@@ -284,7 +284,7 @@ Known boundaries — the upstream class-name contract, the 900px container cutof
 
 ## 🤝 Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). There is nothing to install: clone the repository and run `node test/verify-client.mjs` to get all 151 assertions, or `npm test` to syntax-check both halves first.
+See [CONTRIBUTING.md](CONTRIBUTING.md). There is nothing to install: clone the repository and run `node test/verify-client.mjs` to get all 171 assertions, or `npm test` to syntax-check both halves first.
 
 Bug reports and feature requests are welcome — the templates ask for the `__dshChatLocator.state()` output, which answers most triage questions in one paste.
 
