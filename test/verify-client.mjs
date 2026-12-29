@@ -423,13 +423,15 @@ const newHostRight = railStyleText('eGxaPq', { ...base, side: 'right' }, 'left')
 const newHostLeft = railStyleText('eGxaPq', { ...base, side: 'left' }, 'left');
 check('跟随内置 = 不写镜像（老宿主与「显式右侧」逐字相同）', right === railStyleText('eGxaPq', { ...base, side: 'right' }, 'right'));
 check('跟随内置在新宿主上也不写镜像（与「显式左侧」逐字相同）', railStyleText('eGxaPq', base, 'left') === newHostLeft);
-check('新宿主 + 右侧：框架落到「2 × 槽宽 + 正文宽 - 48px」（36px 框架 + 12px 贴边）', newHostRight.includes('.eGxaPq_frame{left:calc(200% + var(--dsh-chat-content-width, 0px) - 48px) !important;right:auto !important}'), newHostRight);
+check('新宿主 + 右侧：不挪槽（槽是 position:sticky，left/right 挪不动它）', !newHostRight.includes('_slot{'), newHostRight);
+check('新宿主 + 右侧：用 inherit 取回被内置框架重置的 --dsh-chat-content-width', newHostRight.includes('--dsh-chat-content-width:inherit !important'), newHostRight);
+check('新宿主 + 右侧：框架落到「2 × 槽宽 + 正文宽 - 48px」（36px 框架 + 12px 贴边）', newHostRight.includes('left:calc(200% + var(--dsh-chat-content-width) - 48px) !important;right:auto !important'), newHostRight);
 check('新宿主 + 右侧：刻度改贴右端并把 transform-origin 一起镜像', newHostRight.includes('.eGxaPq_mark::before{left:auto !important;right:0 !important;transform-origin:100% 50% !important}'));
 check('新宿主 + 右侧：焦点环回到右端', newHostRight.includes('.eGxaPq_mark:focus-visible::after{inset:0 0 0 auto !important}'));
 check('新宿主 + 右侧：预览改到轨道左侧展开', newHostRight.includes('.eGxaPq_preview{left:auto !important;right:calc(100% + 10px) !important}'));
 check('新宿主 + 右侧：进场动画从右滑入（自有 keyframes 名）', newHostRight.includes('@keyframes eGxaPq_dsh-chat-locator-preview-enter-right{0%{opacity:0;transform:translate(4px)}') && newHostRight.includes('animation:.12s ease-out eGxaPq_dsh-chat-locator-preview-enter-right !important'));
 check('新宿主 + 左侧：与内置同侧，一条左右定位都不写', !newHostLeft.includes('_frame{left:') && !newHostLeft.includes('_frame{right:') && !newHostLeft.includes('_mark::before{left:auto'), newHostLeft);
-check('渐变关掉时右侧落点按 28px 框架算（12 + 28 = 40）', railStyleText('eGxaPq', { ...base, gradient: false, side: 'right' }, 'left').includes('- 40px) !important;right:auto !important}'));
+check('渐变关掉时右侧落点按 28px 框架算（12 + 28 = 40）', railStyleText('eGxaPq', { ...base, gradient: false, side: 'right' }, 'left').includes('left:calc(200% + var(--dsh-chat-content-width) - 40px) !important'));
 check('预览宽度：老宿主沿用 100cqw 夹取，新宿主改用视口宽', right.includes('width:min(300px, 100cqw - 120px) !important}') && newHostLeft.includes('width:min(300px, calc(100vw - 120px)) !important}'));
 check('新宿主 + 右侧的规则同样花括号配平、不含 undefined/NaN', newHostRight.split('{').length === newHostRight.split('}').length && !newHostRight.includes('undefined') && !newHostRight.includes('NaN'));
 
@@ -468,7 +470,7 @@ const gutterHost = boot({
 	storage: makeStorage(JSON.stringify({ side: 'right' })),
 	railProvider: () => makeCandidate('eGxaPq_frame', 'eGxaPq', { left: '12px', right: 'auto' }),
 });
-check('DSH 0.3 宿主（内置 left:12px）：选右侧会镜像到对话区右缘', styleTextOf(gutterHost.headChildren).includes('.eGxaPq_frame{left:calc(200% + var(--dsh-chat-content-width, 0px) - 48px) !important;right:auto !important}'), styleTextOf(gutterHost.headChildren).slice(0, 200));
+check('DSH 0.3 宿主（内置 left:12px）：选右侧会镜像到对话区右缘', styleTextOf(gutterHost.headChildren).includes('--dsh-chat-content-width:inherit !important') && styleTextOf(gutterHost.headChildren).includes('left:calc(200% + var(--dsh-chat-content-width) - 48px) !important'), styleTextOf(gutterHost.headChildren).slice(0, 240));
 check('排障钩子报出量到的内置侧（left）', gutterHost.window.__dshChatLocator.state().builtInSide === 'left');
 dispose(gutterHost);
 

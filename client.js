@@ -24,7 +24,9 @@
  *    与展开方向。
  *
  * 这三条之外还有一条硬约束：内置轨道贴哪一侧是**宿主自己变的**（0.2.x 贴右；0.3 起贴左，
- * 而且定位条槽从「铺满对话区」缩成了「左侧沟槽」）。所以「轨道侧」不能照着一代宿主写死 ——
+ * 而且定位条槽从「铺满对话区」缩成了「左侧沟槽」；0.4.0 起槽在对话滚动容器里变成
+ * `position: sticky`，left/right 挪不动它，且内置框架把 --dsh-chat-content-width 重置成
+ * initial，镜像落点得用 `inherit` 把变量取回来再算）。所以「轨道侧」不能照着一代宿主写死 ——
  * 发现轨道时先量出内置的那一侧，只有用户明确选了另一侧才写镜像规则，镜像的落点也按那一代
  * 槽的几何算（见 railStyleText / detectBuiltInSide）。
  *
@@ -42,7 +44,7 @@ window.__ModuleLoader__.load({
 		const STYLE_TAG_ID = 'chat-locator/rail.css';
 
 		/** 版本，随排障钩子一起暴露；与 package.json 的 version 由自检钉住。 */
-		const PLUGIN_VERSION = '1.6.1';
+		const PLUGIN_VERSION = '1.6.2';
 
 		/** 轨道未出现时的重扫间隔（毫秒）；避免在流式渲染期间反复遍历 DOM。 */
 		const RESCAN_INTERVAL_MS = 400;
@@ -74,7 +76,7 @@ window.__ModuleLoader__.load({
 		 */
 		const RAIL_FRAME_WIDTH_PX = GRADIENT_PEAK_PX + 4;
 
-		/** 内置框架的宽度：0.2.x 与 0.3 起都是 28px（框架就是刻度的裁剪盒）。 */
+		/** 内置框架的宽度（框架就是刻度的裁剪盒）：0.2.x 与 0.3 起都是 28px，镜像落点按它算。 */
 		const BUILTIN_FRAME_WIDTH_PX = 28;
 
 		/** 正文行高倍数：内置是 12px 正文配 18px 行高。 */
@@ -160,7 +162,7 @@ window.__ModuleLoader__.load({
 			thicknessTitle: '横线粗细',
 			thicknessDesc: '每轮对话那根刻度的线宽，当前 {value}px。加粗只会让刻度更醒目，不会改变刻度间距。',
 			sideTitle: '轨道位置',
-			sideDesc: '轨道贴在对话区的哪一侧。「跟随内置」不覆盖宿主自己的位置（DSH 0.3 起内置在左侧）；选左 / 右才会把整条轨道镜像过去，悬停预览始终改到轨道对侧展开，不遮住正文。',
+			sideDesc: '轨道贴在对话区的哪一侧。「跟随内置」不覆盖宿主自己的位置（DSH 0.3 起内置在左侧）；选左 / 右才会把整条轨道镜像到对话区左缘 / 右缘（始终留在对话区内，不压右侧会话面板），悬停预览始终改到轨道对侧展开，不遮住正文。',
 			sideAuto: '跟随内置',
 			sideRight: '右侧',
 			sideLeft: '左侧',
@@ -192,7 +194,7 @@ window.__ModuleLoader__.load({
 			thicknessTitle: 'Tick thickness',
 			thicknessDesc: 'Line height of one turn tick, currently {value}px. Thicker ticks only read stronger; tick spacing is unchanged.',
 			sideTitle: 'Track side',
-			sideDesc: 'Which side of the conversation the track hugs. Match built-in leaves the host’s own placement alone (left since DSH 0.3); picking left or right mirrors the whole rail there, and the hover preview always opens on the opposite side so it never covers the text.',
+			sideDesc: 'Which side of the conversation the track hugs. Match built-in leaves the host’s own placement alone (left since DSH 0.3); picking left or right mirrors the whole rail to the conversation’s left / right edge (it always stays inside the conversation area and never covers the session panel), and the hover preview always opens on the opposite side so it never covers the text.',
 			sideAuto: 'Match built-in',
 			sideRight: 'Right',
 			sideLeft: 'Left',
@@ -448,7 +450,10 @@ window.__ModuleLoader__.load({
 		 * @param config - 归一化后的配置。
 		 * @param builtInSide - 内置轨道贴在哪一侧：0.2.x 是 'right'（槽铺满整个对话区、
 		 *   框架写 right:12px），0.3 起是 'left'（槽缩成左侧沟槽、框架写 left:12px）。
-		 *   两代槽的几何不同，所以它同时决定镜像落点与预览宽度的夹取基准。
+		 *   两代槽的几何不同，所以它同时决定镜像落点与预览宽度的夹取基准。0.4.0 起槽在对话
+		 *   滚动容器里是 `position: sticky`（left/right 挪不动它），镜像只能靠框架的 left 算：
+		 *   `calc(200% + var(--dsh-chat-content-width) - <12 + 框架宽>px)`，并用 `inherit` 把被
+		 *   内置框架重置成 initial 的变量取回槽上的真实值。
 		 */
 		function railStyleText(prefix, config, builtInSide = 'right') {
 			const classOf = (suffix) => '.' + prefix + '_' + suffix;
@@ -462,7 +467,6 @@ window.__ModuleLoader__.load({
 			// 对话区。镜像落点、预览宽度的夹取基准，都得按这一代槽的几何来算。
 			const gutter = builtInSide === 'left';
 			const side = effectiveSide(config, builtInSide);
-			const frameWidth = config.gradient ? RAIL_FRAME_WIDTH_PX : BUILTIN_FRAME_WIDTH_PX;
 			if (side !== builtInSide && side === 'left') {
 				// 轨道镜像到左侧。frame 的定位祖先是覆盖整个对话区的定位条槽（padding box
 				// 就是整个对话区），所以内置的 right:12px 对应 left:12px；不要再减
@@ -484,10 +488,21 @@ window.__ModuleLoader__.load({
 				rules.push(classOf('preview') + '{animation:.12s ease-out ' + enter + ' !important}');
 				rules.push('@media (prefers-reduced-motion:reduce){' + classOf('preview') + '{animation:none !important}}');
 			} else if (side !== builtInSide) {
-				// 新宿主（0.3 起，内置贴左）镜像到右。沟槽宽 G = (对话区 - 正文宽) / 2，
-				// 「槽左边缘 + 2G + 正文宽」就是对话区右边缘；left 的百分比按槽宽算，
-				// 200% 正好是 2G —— 于是落点 = 对话区右边缘 - 贴边 12px - 框架宽，与内置左轨对称。
-				rules.push(classOf('frame') + '{left:calc(200% + var(--dsh-chat-content-width, 0px) - ' + (RAIL_INSET_PX + frameWidth) + 'px) !important;right:auto !important}');
+				// 新宿主（0.3 起，内置贴左）镜像到右：轨道贴**对话区右缘**，与内置左轨在对话区内
+				// 对称（内置 left:12px ↔ 镜像右缘距对话区右缘 12px）。
+				//
+				// 落点只能用**框架的 left** 算，不能挪槽：0.4.0 的槽在对话滚动容器里是
+				// `position: sticky`（`.slot:is([data-conversation-scroll] *)`），此时 left/right
+				// 只是粘附偏移、挪不动它 —— 实测写 `slot{left:auto;right:0}` 轨道纹丝不动，
+				// 框架只是被 `right:12px` 在左沟槽内翻了面。
+				//
+				// 公式：槽宽 G =（对话区宽 W − 正文宽 C）/ 2，框架的 left 按槽宽取百分比，
+				// `200%` 正好是 2G，于是 `2G + C = W`，落点 = W − 贴边 12px − 框架宽。
+				// 0.4.0 的内置框架把 --dsh-chat-content-width 重置成 initial，直接沿用 1.6.1 的
+				// 公式会让 var() 取回退值而错位，所以这里用 `inherit` 把它取回槽上的真实值
+				// （槽自己没有重置它）。
+				const frameWidth = config.gradient ? RAIL_FRAME_WIDTH_PX : BUILTIN_FRAME_WIDTH_PX;
+				rules.push(classOf('frame') + '{--dsh-chat-content-width:inherit !important;left:calc(200% + var(--dsh-chat-content-width) - ' + (RAIL_INSET_PX + frameWidth) + 'px) !important;right:auto !important}');
 				// 刻度贴到框架右端：内置 0.3 的 ::before 是 left:0 + transform-origin:0，逐项镜像回去。
 				rules.push(classOf('mark') + '::before{left:auto !important;right:0 !important;transform-origin:100% 50% !important}');
 				rules.push(classOf('mark') + ':focus-visible::after{inset:0 0 0 auto !important}');

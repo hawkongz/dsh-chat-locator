@@ -178,9 +178,20 @@ The plugin therefore measures the built-in side when it discovers the rail
 exactly what is being measured — reads `getComputedStyle(frame).left/right`, and restores the tag
 in the same task. A 12px inset on the left means a 0.3 gutter, on the right a 0.2 span. Mirror
 rules are written only when the user picks the side the host does *not* use, so "Match built-in"
-is the absence of overrides — which is why it is the factory default now. On 0.3 the mirror lands
-at `left: calc(200% + var(--dsh-chat-content-width) - <12 + frame width>px)`: the gutter is `G`
-wide, `200%` is `2G`, and `2G + content` is the conversation area's width.
+is the absence of overrides — which is why it is the factory default now. On 0.3 the mirror could
+land at `left: calc(200% + var(--dsh-chat-content-width) - <12 + frame width>px)`: the gutter is `G`
+wide, `200%` is `2G`, and `2G + content` is the conversation area's width. **0.4.0 breaks that**:
+the built-in `.frame` now resets `--dsh-chat-content-width: initial`, so the variable no longer
+resolves inside it and the formula would take its `0px` fallback. The 0.4.0 mirror therefore moves
+**but 0.4.0 also breaks the naive fix**: the slot is `position: sticky` inside a conversation
+scrollport (`.slot:is([data-conversation-scroll] *)`), so `left`/`right` on the slot are only sticky
+offsets — writing `slot { left:auto; right:0 }` does not move it at all (measured: the rail stayed put
+and only flipped inside the left gutter). The mirror therefore has to go through the **frame's**
+`left`, exactly like the 0.3 formula, with one addition: the built-in `.frame` resets
+`--dsh-chat-content-width` to `initial`, so the variable is re-enabled with `inherit` (the slot does
+not reset it, so it still carries the real content width). The rail stays **inside** the conversation
+area — it is never shifted by the end reserve `--dsh-chat-end-inset`, so it does not reach over the
+session panel.
 
 Beyond the frame, four things move together in each direction: `::before` goes to the outer end
 **and** its `transform-origin` follows it (the built-in origin is `100%`, so without this mirror
@@ -267,7 +278,8 @@ the short version — what changed for a user, and which version to upgrade to.
 
 | Version | What it means for you |
 | :--- | :--- |
-| **1.6.0** | The current release. DSH 0.3 support. On 0.3 the rail lives in a left gutter, and 1.5.x still assumed the 0.2.x geometry, so two things broke visibly: "right side" became a no-op (the rail never left the left), and the preview card was clamped against the gutter instead of the conversation area, squeezing its text into a narrow column. The plugin now measures which side the host itself uses and writes mirror rules only when you pick the other side; a new "Match built-in" choice is the factory default, so a fresh install never moves the rail. On 0.3 the card is clamped against the viewport. Tests: 151 → 171 assertions. |
+| **1.6.2** | The current release. DSH 0.4.0 support: the built-in `.frame` now resets `--dsh-chat-content-width` to `initial`, which broke the 0.3 right-side mirror formula. The right-side mirror now moves the slot to the right gutter and pins the frame to `right:12px`, independent of the reset variable; the dead `BUILTIN_FRAME_WIDTH_PX` constant is removed. `package.json` declares `engines.dsh: ^0.4.0-rc.2`. Tests: 171 → 172 assertions. |
+| **1.6.0** | DSH 0.3 support. On 0.3 the rail lives in a left gutter, and 1.5.x still assumed the 0.2.x geometry, so two things broke visibly: "right side" became a no-op (the rail never left the left), and the preview card was clamped against the gutter instead of the conversation area, squeezing its text into a narrow column. The plugin now measures which side the host itself uses and writes mirror rules only when you pick the other side; a new "Match built-in" choice is the factory default, so a fresh install never moves the rail. On 0.3 the card is clamped against the viewport. Tests: 151 → 171 assertions. |
 | 1.5.1 | No behaviour change: a documentation release. The README now opens in Chinese (English moved to `README.en.md`), it gained screenshots of the settings page and the length gradient, and the badge row carries the Awesome DSH Plugin and powered-by-dsh badges. The "Web" qualifier is gone from the title, the platform badge and `package.json`'s description — DSH runs in the browser and as the desktop app, and this plugin works in both. A repo-root `screenshots.json` hands the two captures to the Awesome DSH Plugin listing. Published so npm's package page shows the same README — npm renders the published tarball's copy, which cannot be edited after the fact. |
 | 1.5.0 | Four fixes you can feel: hovering the turn you are on now tapers the gradient (before, that taper vanished); left mode is actually visible and its ticks line up (before, the rail sat outside the chat area, clipped); a larger preview font no longer clips the last line; settings now survive a reload reliably (a write-path bug could silently drop them). Also: one settings table instead of three parallel lists, re-mount no longer stacks a second stylesheet, and a malformed stored value falls back to defaults instead of throwing. |
 | 1.4.3 | No behaviour change — the first release published by CI with npm provenance. |
